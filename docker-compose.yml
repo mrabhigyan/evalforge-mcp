@@ -1,0 +1,15 @@
+services:
+  evalforge-mcp:
+    build: .
+    image: evalforge-mcp:0.1.0
+    read_only: true
+    network_mode: "none"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
