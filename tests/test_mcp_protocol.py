@@ -1,4 +1,4 @@
-"""End-to-end tests for MCP JSON-RPC 2.0 handshake, tool discovery, and sandboxed tool calls."""
+"""End-to-end tests for MCP JSON-RPC 2.0 handshake, 6-tool discovery, holdout read blocking, and patching."""
 
 from __future__ import annotations
 
@@ -11,12 +11,13 @@ from evalforge.mcp_server import EvalForgeMCPServer
 
 
 class TestMCPProtocol(unittest.TestCase):
-    def test_mcp_lifecycle_initialize_list_and_call_tools(self) -> None:
+    def test_mcp_lifecycle_initialize_list_holdout_block_and_call_tools(self) -> None:
         async def scenario() -> None:
             with tempfile.TemporaryDirectory() as tmp:
                 ws = Path(tmp)
                 (ws / "src").mkdir()
                 (ws / "tests").mkdir()
+                (ws / "holdout_tests").mkdir()
                 (ws / "src" / "__init__.py").write_text("", encoding="utf-8")
                 (ws / "src" / "math_ops.py").write_text(
                     "def clamp(x: int, lo: int, hi: int) -> int:\n    return max(lo, x)\n",
@@ -29,6 +30,7 @@ class TestMCPProtocol(unittest.TestCase):
                     "        self.assertEqual(clamp(15, 0, 10), 10)\n",
                     encoding="utf-8",
                 )
+                (ws / "holdout_tests" / "test_hidden.py").write_text("SECRET = 42\n", encoding="utf-8")
 
                 server = EvalForgeMCPServer(ws, protected_test_paths={"tests/test_math_ops.py"})
 
@@ -42,6 +44,7 @@ class TestMCPProtocol(unittest.TestCase):
                 self.assertEqual(
                     tool_names,
                     {
+                        "read_source_file",
                         "inspect_ast_symbols",
                         "apply_unified_patch",
                         "run_sandboxed_tests",
@@ -50,14 +53,32 @@ class TestMCPProtocol(unittest.TestCase):
                     },
                 )
 
-                # Before patch: tests fail
-                fail_run = await server.handle_jsonrpc(
-                    {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "run_sandboxed_tests"}}
+                # Agent can read src/, but reading holdout_tests/ is strictly denied
+                src_read = await server.handle_jsonrpc(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 3,
+                        "method": "tools/call",
+                        "params": {"name": "read_source_file", "arguments": {"path": "src/math_ops.py"}},
+                    }
                 )
-                assert fail_run is not None
-                self.assertFalse(fail_run["result"]["structuredContent"]["passed"])
+                assert src_read is not None
+                self.assertFalse(src_read["result"]["isError"])
+                self.assertIn("def clamp", src_read["result"]["structuredContent"]["numbered_content"])
 
-                # Apply valid fix via MCP tool
+                holdout_read = await server.handle_jsonrpc(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 4,
+                        "method": "tools/call",
+                        "params": {"name": "read_source_file", "arguments": {"path": "holdout_tests/test_hidden.py"}},
+                    }
+                )
+                assert holdout_read is not None
+                self.assertTrue(holdout_read["result"]["isError"])
+                self.assertIn("PermissionError", holdout_read["result"]["content"][0]["text"])
+
+                # Apply valid fix via MCP tool and verify tests pass
                 fix_diff = (
                     "--- a/src/math_ops.py\n"
                     "+++ b/src/math_ops.py\n"
@@ -69,7 +90,7 @@ class TestMCPProtocol(unittest.TestCase):
                 patch_resp = await server.handle_jsonrpc(
                     {
                         "jsonrpc": "2.0",
-                        "id": 4,
+                        "id": 5,
                         "method": "tools/call",
                         "params": {"name": "apply_unified_patch", "arguments": {"diff": fix_diff}},
                     }
@@ -77,9 +98,8 @@ class TestMCPProtocol(unittest.TestCase):
                 assert patch_resp is not None
                 self.assertFalse(patch_resp["result"]["isError"])
 
-                # After patch: tests pass
                 pass_run = await server.handle_jsonrpc(
-                    {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "run_sandboxed_tests"}}
+                    {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "run_sandboxed_tests"}}
                 )
                 assert pass_run is not None
                 self.assertTrue(pass_run["result"]["structuredContent"]["passed"])

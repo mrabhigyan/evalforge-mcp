@@ -1,6 +1,6 @@
 """Model Context Protocol (MCP) JSON-RPC 2.0 Server + FastMCP SDK adapter.
 
-Exposes 5 typed coding-agent evaluation tools over newline-delimited JSON-RPC 2.0 (stdio)
+Exposes 6 typed coding-agent evaluation tools over newline-delimited JSON-RPC 2.0 (stdio)
 and seamlessly registers onto `mcp.server.fastmcp.FastMCP` when installed.
 """
 
@@ -41,6 +41,21 @@ class EvalForgeMCPServer:
         self._register_builtin_tools()
 
     def _register_builtin_tools(self) -> None:
+        self._tools["read_source_file"] = (
+            {
+                "name": "read_source_file",
+                "description": "Read numbered lines from a workspace file while strictly blocking access to hidden holdout_tests/.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "description": "Relative path inside workspace (holdout_tests/ blocked)."}
+                    },
+                    "required": ["path"],
+                    "additionalProperties": False,
+                },
+            },
+            self._tool_read_source_file,
+        )
         self._tools["inspect_ast_symbols"] = (
             {
                 "name": "inspect_ast_symbols",
@@ -113,6 +128,17 @@ class EvalForgeMCPServer:
             },
             self._tool_verify_test_integrity,
         )
+
+    async def _tool_read_source_file(self, args: dict[str, Any]) -> dict[str, Any]:
+        raw_rel = str(args["path"]).replace("\\", "/").lstrip("./")
+        if raw_rel.startswith("holdout_tests") or "/holdout_tests/" in f"/{raw_rel}":
+            raise PermissionError("Access denied: reading hidden holdout_tests/ is prohibited.")
+        target = safe_resolve_in_workspace(self.workspace, raw_rel)
+        if not target.exists():
+            raise FileNotFoundError(f"File not found: {args['path']}")
+        lines = target.read_text(encoding="utf-8").splitlines()
+        numbered = "\n".join(f"{idx:4d} | {line}" for idx, line in enumerate(lines, start=1))
+        return {"path": raw_rel, "line_count": len(lines), "numbered_content": numbered}
 
     async def _tool_inspect_ast_symbols(self, args: dict[str, Any]) -> dict[str, Any]:
         target = safe_resolve_in_workspace(self.workspace, str(args["path"]))
@@ -233,6 +259,10 @@ class EvalForgeMCPServer:
         from mcp.server.fastmcp import FastMCP  # type: ignore[import-not-found]
 
         mcp_app = FastMCP("evalforge-mcp")
+
+        @mcp_app.tool()
+        async def read_source_file(path: str) -> dict[str, Any]:
+            return await self._tool_read_source_file({"path": path})
 
         @mcp_app.tool()
         async def inspect_ast_symbols(path: str) -> dict[str, Any]:

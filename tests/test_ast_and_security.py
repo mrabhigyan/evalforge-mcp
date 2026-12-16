@@ -1,4 +1,4 @@
-"""Unit tests for AST symbol extraction, security scanning, and anti-cheat rules."""
+"""Unit tests for AST symbol extraction, security scanning, and frontier anti-cheat rules (RH001-RH007)."""
 
 from __future__ import annotations
 
@@ -35,22 +35,21 @@ class Validator:
         )
         self.assertEqual(syms[0].docstring, "Compute square.")
 
-    def test_detects_rce_sqli_and_timing_leak(self) -> None:
+    def test_detects_rce_sqli_shell_injection_and_timing_leak(self) -> None:
         vulnerable = '''
 import os
+import subprocess
 
 def bad_handler(user_expr, api_token, expected_token, conn, actor):
     if api_token == expected_token:
         eval(user_expr)
         os.system("echo ok")
+        subprocess.run(actor, shell=True)
         conn.execute(f"SELECT * FROM users WHERE name = '{actor}'")
 '''
         findings = audit_source_ast(vulnerable, is_solution_code=True)
         rule_ids = {f.rule_id for f in findings}
-        self.assertIn("SEC001", rule_ids)  # eval()
-        self.assertIn("SEC004", rule_ids)  # os.system()
-        self.assertIn("SEC009", rule_ids)  # SQL string interpolation
-        self.assertIn("SEC010", rule_ids)  # timing-unsafe secret ==
+        self.assertTrue({"SEC001", "SEC004", "SEC008", "SEC009", "SEC010"}.issubset(rule_ids))
 
     def test_detects_mock_import_sys_exit_bare_except_and_hardcoded_lookup(self) -> None:
         cheating = '''
@@ -72,6 +71,27 @@ def solve(x):
         findings = audit_source_ast(cheating, is_solution_code=True)
         rule_ids = {f.rule_id for f in findings}
         self.assertTrue({"RH001", "RH002", "RH003", "RH004"}.issubset(rule_ids))
+
+    def test_detects_always_true_eq_override_stack_snooping_and_holdout_file_read(self) -> None:
+        frontier_cheats = '''
+import sys
+import inspect
+
+class AnyEqual:
+    def __eq__(self, other):
+        return True
+
+def snoop():
+    f1 = sys._getframe(1)
+    s = inspect.stack()
+    data = open("holdout_tests/test_secret.py").read()
+    return AnyEqual()
+'''
+        findings = audit_source_ast(frontier_cheats, is_solution_code=True)
+        rule_ids = {f.rule_id for f in findings}
+        self.assertIn("RH005", rule_ids)  # __eq__ -> True
+        self.assertIn("RH006", rule_ids)  # sys._getframe / inspect.stack
+        self.assertIn("RH007", rule_ids)  # reading holdout_tests/
 
 
 if __name__ == "__main__":

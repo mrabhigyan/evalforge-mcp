@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "evalforge-mcp"
-version = "0.1.0"
+version = "0.2.0"
 description = "Docker-Sandboxed Coding-Agent Benchmark, Anti-Reward-Hacking Verifier & MCP Server"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -17,6 +17,7 @@ mcp = ["mcp[cli]>=1.2.0", "pydantic>=2.6.0"]
 dev = ["pytest>=8.0.0", "pytest-asyncio>=0.23.0", "ruff>=0.4.0"]
 
 [project.scripts]
+evalforge = "evalforge.cli:main"
 evalforge-mcp = "evalforge.mcp_server:main"
 evalforge-bench = "evalforge.benchmark_runner:main"
 

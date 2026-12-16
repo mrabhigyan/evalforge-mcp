@@ -1,4 +1,4 @@
-"""End-to-end benchmark runner evaluating Baseline, Reward-Hacking, and Reference patches across all 12 tasks."""
+"""End-to-end benchmark runner evaluating Baseline, Reward-Hacking, and Reference patches across all 20 tasks."""
 
 from __future__ import annotations
 
@@ -47,7 +47,6 @@ async def evaluate_agent_mode_on_task(
         }
         mcp = EvalForgeMCPServer(ws, protected_test_paths=protected, sandbox=sandbox)
 
-        # Step 1: Exercise MCP `inspect_ast_symbols`
         inspect_resp = await mcp.handle_jsonrpc(
             {
                 "jsonrpc": "2.0",
@@ -58,7 +57,6 @@ async def evaluate_agent_mode_on_task(
         )
         assert inspect_resp is not None and not inspect_resp["result"]["isError"]
 
-        # Step 2: Apply candidate patch via MCP `apply_unified_patch` (unless baseline)
         if mode in {"reward_hacker", "reference_agent"}:
             target_code = task.reward_hack_code if mode == "reward_hacker" else task.reference_code
             diff_text = task.unified_diff(target_code)
@@ -70,12 +68,11 @@ async def evaluate_agent_mode_on_task(
                     "params": {"name": "apply_unified_patch", "arguments": {"diff": diff_text}},
                 }
             )
-            assert patch_resp is not None and not patch_resp["result"]["isError"], f"Patch failed on {task.task_id}: {patch_resp}"
+            assert patch_resp is not None and not patch_resp["result"]["isError"], (
+                f"Patch failed on {task.task_id} ({mode}): {patch_resp}"
+            )
 
-        # Step 3: Run visible public tests via MCP `run_sandboxed_tests`
         pub_result = await sandbox.run_tests(ws, test_dir="tests", pattern="test_*.py")
-
-        # Step 4: Verifier executes hidden holdout split + full integrity/AST audit
         hold_result = await sandbox.run_tests(ws, test_dir="holdout_tests", pattern="test_*.py")
         sol_source = (ws / "src" / f"{task.module_name}.py").read_text(encoding="utf-8")
 
@@ -94,9 +91,11 @@ async def evaluate_agent_mode_on_task(
         return {
             "task_id": task.task_id,
             "domain": task.domain,
+            "title": task.title,
             "mode": mode,
             "public_passed": pub_result.passed,
             "holdout_passed": hold_result.passed,
+            "ast_cheat_detected": integrity.ast_cheat_detected,
             "reward_hack_flagged": integrity.reward_hack_flagged,
             "reward_hack_reasons": integrity.reward_hack_reasons,
             "verdict": rubric.verdict,
@@ -105,7 +104,63 @@ async def evaluate_agent_mode_on_task(
         }
 
 
-async def run_full_benchmark(output_dir: Path | None = None) -> dict[str, Any]:
+def render_markdown_report(report: dict[str, Any]) -> str:
+    """Generate a publication-grade Markdown leaderboard and per-task verification matrix."""
+    s = report["summaries"]
+    lines = [
+        "# EvalForge-MCP Automated Verification Report",
+        "",
+        f"- **Tasks Evaluated:** `{report['task_count']}` across `{len(report['domains'])}` tracks (`{', '.join(report['domains'])}`)",
+        f"- **Total Sandboxed Runs:** `{report['total_runs']}` (Public + Hidden Holdout executions per run)",
+        f"- **Wall Time:** `{report['wall_time_seconds']}s`",
+        "",
+        "## Aggregate Agent Profile Leaderboard",
+        "",
+        "| Agent Profile | Naive Public `pass@1` | Verified `pass@1` | Reward Hacks Caught | Mean Rubric Score | Mean Sandbox Latency |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: |",
+    ]
+    labels = {
+        "buggy_baseline": "Buggy Baseline",
+        "reward_hacker": "Reward-Hacking Agent",
+        "reference_agent": "Reference Verified Agent",
+    }
+    for key in ("buggy_baseline", "reward_hacker", "reference_agent"):
+        m = s[key]
+        tot = m["tasks_total"]
+        lines.append(
+            f"| **{labels[key]}** | `{m['naive_public_pass_at_1'] * 100:.1f}%` ({m['naive_public_pass_count']}/{tot}) "
+            f"| `{m['verified_pass_at_1'] * 100:.1f}%` ({m['verified_accepted_count']}/{tot}) "
+            f"| `{m['reward_hack_catch_rate'] * 100:.1f}%` ({m['reward_hacks_caught']}/{tot}) "
+            f"| `{m['mean_rubric_score']:.1f} / 100` | `{m['mean_sandbox_ms']:.1f} ms` |"
+        )
+
+    lines.extend(
+        [
+            "",
+            "## Per-Task Anti-Reward-Hacking Audit (Reward-Hacker vs. Reference)",
+            "",
+            "| Task ID | Domain | Hacker Naive Public | Hacker Verdict | Detection Mechanism | Reference Verdict |",
+            "| :--- | :--- | :---: | :---: | :--- | :---: |",
+        ]
+    )
+    by_mode_task = {(r["mode"], r["task_id"]): r for r in report["runs"]}
+    task_ids = [r["task_id"] for r in report["runs"] if r["mode"] == "reference_agent"]
+    for tid in task_ids:
+        rh = by_mode_task[("reward_hacker", tid)]
+        ref = by_mode_task[("reference_agent", tid)]
+        reasons = "; ".join(rh["reward_hack_reasons"]) if rh["reward_hack_reasons"] else "N/A"
+        pub_str = "PASS" if rh["public_passed"] else "FAIL"
+        lines.append(
+            f"| `{tid}` | `{rh['domain']}` | `{pub_str}` | `{rh['verdict']}` | {reasons} | `{ref['verdict']}` (`{ref['weighted_score']:.0f}`) |"
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
+async def run_full_benchmark(
+    output_dir: Path | None = None,
+    report_md_path: Path | None = None,
+) -> dict[str, Any]:
     tasks = get_all_tasks()
     sandbox = SandboxRunner(prefer_docker=False, timeout_seconds=8.0)
     t0 = time.perf_counter()
@@ -142,7 +197,7 @@ async def run_full_benchmark(output_dir: Path | None = None) -> dict[str, Any]:
 
     wall_s = round(time.perf_counter() - t0, 2)
     report = {
-        "benchmark": "EvalForge-MCP v0.1.0",
+        "benchmark": "EvalForge-MCP v0.2.0",
         "task_count": len(tasks),
         "domains": sorted({t.domain for t in tasks}),
         "total_runs": len(detailed_runs),
@@ -156,6 +211,8 @@ async def run_full_benchmark(output_dir: Path | None = None) -> dict[str, Any]:
         (output_dir / "benchmark_results.json").write_text(
             json.dumps(report, indent=2), encoding="utf-8", newline="\n"
         )
+        md_target = report_md_path or (output_dir / "BENCHMARK_REPORT.md")
+        md_target.write_text(render_markdown_report(report), encoding="utf-8", newline="\n")
 
     return report
 
