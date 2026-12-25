@@ -1,10 +1,13 @@
 # EvalForge-MCP: Sandboxed Coding-Agent Benchmark, Anti-Reward-Hacking Verifier & MCP Server
 
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
-[![MCP 2024-11-05](https://img.shields.io/badge/MCP-JSON--RPC%202.0-purple.svg)](https://modelcontextprotocol.io/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Author: Abhigyan Kumar Singh](https://img.shields.io/badge/Author-Abhigyan_Kumar_Singh-0f172a.svg?style=flat-square)](https://mrabhigyan.github.io)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg?style=flat-square)](https://www.python.org/)
+[![MCP 2024-11-05](https://img.shields.io/badge/MCP-JSON--RPC%202.0-purple.svg?style=flat-square)](https://modelcontextprotocol.io/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](LICENSE)
 
-**EvalForge-MCP** is an isolated coding-agent evaluation harness, **Model Context Protocol (`MCP` JSON-RPC 2.0 / `FastMCP`)** tool server, and **RL trajectory rollout recorder** built to benchmark autonomous software engineering agents while blocking **reward hacking**, **test-harness tampering**, and **security regressions**.
+> **Created & Maintained by [Abhigyan Kumar Singh](https://mrabhigyan.github.io)** ([@mrabhigyan](https://github.com/mrabhigyan)) — Founder @ **[Indratos](https://indratos.com)** · AI / ML Systems, RL Verification & Security Engineer (`singhabhigyankumar@gmail.com`)
+
+**EvalForge-MCP** (by **Abhigyan Kumar Singh**) is an isolated coding-agent evaluation harness, **Model Context Protocol (`MCP` JSON-RPC 2.0 / `FastMCP`)** tool server, and **RL trajectory rollout recorder** built to benchmark autonomous software engineering agents while blocking **reward hacking**, **test-harness tampering**, and **security regressions**.
 
 ---
 
@@ -117,5 +120,29 @@ python -m evalforge rollout --provider gemini --model gemini-2.5-flash --task ml
       "args": ["-m", "evalforge", "serve-mcp", "--workspace", "/path/to/target/repo"]
     }
   }
+}
+```
+
+---
+
+## Author & Custom RL / Agent-Evaluation Engineering
+
+**Abhigyan Kumar Singh** ([@mrabhigyan](https://github.com/mrabhigyan))  
+Founder & Principal AI Systems Engineer at **[Indratos](https://indratos.com)** · ISI Kolkata AI Research (*Performance Grade: Excellent*)
+
+- **Portfolio & Live Benchmarks:** https://mrabhigyan.github.io
+- **Company:** https://indratos.com
+- **LinkedIn:** https://linkedin.com/in/abhigyan-kumar-singh-102455214
+- **Direct Contact (Enterprise RL Environments, Custom SWE-Bench / MCP Verifiers & AI Security Contracts):** [singhabhigyankumar@gmail.com](mailto:singhabhigyankumar@gmail.com)
+
+### Citation
+
+```bibtex
+@software{singh2026evalforge_mcp,
+  author  = {Singh, Abhigyan Kumar},
+  title   = {EvalForge-MCP: Docker-Sandboxed Coding-Agent Benchmark, Anti-Reward-Hacking Verifier and MCP Server},
+  year    = {2026},
+  version = {0.2.0},
+  url     = {https://github.com/mrabhigyan/evalforge-mcp}
 }
 ```
